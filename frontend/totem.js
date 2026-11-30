@@ -111,9 +111,13 @@ function itensSaberes(){
  return fila;
 }
 function conviteFoto(){
- abrir('<h2>Sua foto no Senac Salto</h2><div id="qr-envio"></div><p>Aponte a câmera do celular para escolher e enviar sua foto.</p><button id="envio-local">Enviar por este aparelho</button>');
- desenharQR(el('#qr-envio'),new URL('enviar-foto.html',location.href).href);
- el('#envio-local').onclick=()=>abrir('<iframe title="Enviar foto para avaliação" class="form-foto" src="enviar-foto.html"></iframe>');
+ abrir('<h2>Sua foto no Senac Salto</h2><div id="qr-envio"></div><p>Aponte a câmera do celular para escolher e enviar sua foto.</p>');
+ const destino=new URL('enviar-foto.html',location.href);
+ const painel=el('.oficinas');
+ if(painel.clientHeight&&painel.clientWidth){
+   destino.searchParams.set('proporcao',(painel.clientWidth/(painel.clientHeight*.72)).toFixed(4));
+ }
+ desenharQR(el('#qr-envio'),destino.href);
 }
 function ofertas(){
  centro();
@@ -128,6 +132,7 @@ function ofertas(){
    if(origem){capa.onerror=()=>{capa.hidden=true;};capa.src=origem;}
    else capa.removeAttribute('src');
  }
+ el('.oficinas').classList.toggle('foto-comunidade',foto);
  capa.classList.toggle('arte-reserva',convite);
  capa.alt=foto?'Foto da comunidade Senac Salto':'';
  el('#convite-foto').hidden=!convite;
@@ -179,7 +184,7 @@ configurarCartao('#abrir-avaliacao','#face-qr');
 el('#convite-foto').onclick=conviteFoto;
 el('#inscrever').onclick=()=>oficinaAtual?detalhe(oficinaAtual):conviteFoto();
 let espera;
-function limparDepois(){clearTimeout(espera);if(el('#detalhe').open)espera=setTimeout(()=>el('#detalhe').close(),el('.form-foto')?300000:60000);}
+function limparDepois(){clearTimeout(espera);if(el('#detalhe').open)espera=setTimeout(()=>el('#detalhe').close(),60000);}
 el('.fechar').onclick=()=>el('#detalhe').close();
 el('#detalhe').onclose=()=>{clearTimeout(espera);el('#detalheBody').replaceChildren();};
 for(const ev of ['click','input','keydown'])document.addEventListener(ev,limparDepois);
