@@ -1,7 +1,70 @@
 'use strict';
 let dados, pagina=0, indice=0, oportunidade=0, oficinaAtual, ocupado=false, temporizador, assinatura='';
 const turnoHora=v=>v<'13:00'?0:v<'19:00'?1:2;
-const midia=a=>a.video?'<video autoplay muted playsinline loop aria-label="'+h(a.titulo)+'" src="'+h(a.video)+'">'+(a.legenda?'<track default kind="captions" srclang="pt-BR" label="Português" src="data:text/vtt;charset=utf-8,'+h(encodeURIComponent(a.legenda))+'">':'')+'</video>':a.foto?'<img alt="" src="'+h(a.foto)+'">':'';
+// Os uploads do painel recebem um endereço único por arquivo.
+const videosLocais = new Map();
+let videosPublicados = null;
+const cacheDeVideos = Promise.resolve()
+  .then(() => window.caches?.open('senac-salto-totem-videos-v1'))
+  .catch(() => null);
+
+function atualizarCacheDeVideos(publicacao) {
+  const ativos = new Set([...publicacao.avisos || [], ...publicacao.itens || []]
+    .map(item => item.video).filter(Boolean));
+  if (videosPublicados && ativos.size === videosPublicados.size &&
+      [...ativos].every(url => videosPublicados.has(url))) return;
+  videosPublicados = ativos;
+  for (const [url, leitura] of videosLocais) {
+    if (ativos.has(url)) continue;
+    videosLocais.delete(url);
+    leitura.then(local => URL.revokeObjectURL(local), () => {});
+  }
+  cacheDeVideos.then(async cache => {
+    if (!cache) return;
+    for (const pedido of await cache.keys()) {
+      if (!videosPublicados.has(pedido.url)) await cache.delete(pedido);
+    }
+  }).catch(() => {});
+}
+
+async function carregarVideo(url) {
+  const cache = await cacheDeVideos;
+  let resposta = await cache?.match(url).catch(() => null);
+  if (!resposta) {
+    resposta = await fetch(url);
+    if (resposta.status !== 200) throw new Error('Vídeo indisponível');
+    const arquivo = await resposta.blob();
+    if (cache && videosPublicados?.has(url)) {
+      // Se o disco estiver cheio, a cópia em memória ainda serve para as repetições.
+      await cache.put(url, new Response(arquivo)).catch(() => {});
+    }
+    return URL.createObjectURL(arquivo);
+  }
+  return URL.createObjectURL(await resposta.blob());
+}
+
+async function iniciarVideo(container) {
+  const player = container.querySelector('video[data-video]');
+  if (!player) return;
+  const url = player.dataset.video;
+  if (!url.includes('/storage/v1/object/public/totem-videos/')) {
+    player.src = url;
+    return;
+  }
+  let leitura = videosLocais.get(url);
+  if (!leitura) {
+    leitura = carregarVideo(url);
+    videosLocais.set(url, leitura);
+  }
+  try {
+    const local = await leitura;
+    if (player.isConnected && videosPublicados?.has(url)) player.src = local;
+  } catch {
+    if (videosLocais.get(url) === leitura) videosLocais.delete(url);
+    if (player.isConnected) player.dispatchEvent(new Event('error'));
+  }
+}
+const midia=a=>a.video?'<video autoplay muted playsinline loop aria-label="'+h(a.titulo)+'" data-video="'+h(a.video)+'">'+(a.legenda?'<track default kind="captions" srclang="pt-BR" label="Português" src="data:text/vtt;charset=utf-8,'+h(encodeURIComponent(a.legenda))+'">':'')+'</video>':a.foto?'<img alt="" src="'+h(a.foto)+'">':'';
 function abrir(html){el('#detalheBody').innerHTML=html;if(!el('#detalhe').open)el('#detalhe').showModal();}
 function detalhe(x){
  let html='<h2>'+h(x.titulo)+'</h2>'+midia(x)+'<p class="texto">'+h(x.descricao)+'</p>';
@@ -11,6 +74,7 @@ function detalhe(x){
   if(vagas&&!x.encerrada)html+='<form id="inscricao" autocomplete="off"><label>Nome completo<input name="nome" maxlength="254" required></label><label>E-mail<input name="email" type="email" maxlength="254" required></label><button>Confirmar inscrição</button><p role="status"></p></form>';
  }
  abrir(html);
+ iniciarVideo(el('#detalheBody'));
  const form=el('#inscricao');if(form)form.onsubmit=async e=>{
   e.preventDefault();const botao=form.querySelector('button');botao.disabled=true;
   try{await pedido('totem/inscrever',{...Object.fromEntries(new FormData(form)),workshop:x.id});form.reset();if(form.isConnected)abrir('<h2>Inscrição confirmada</h2><p>'+h(x.titulo)+'</p>');await atualizar();}
@@ -52,6 +116,7 @@ function faixa(){
  assinatura=chave;clearTimeout(temporizador);
  el('#noticia-setas').hidden=itens.length<2;
  el('#noticia-corpo').innerHTML=(x?midia(x):'')+'<div class="copy"><small>'+(x?.video?'Vídeo da unidade':'Notícias da unidade')+'</small><span class="regua"></span><strong>'+h(x?.titulo||'Sem notícias em exibição')+'</strong>'+(x?.descricao?'<p>'+h(x.descricao)+'</p>':'')+'</div>';
+ iniciarVideo(el('#noticia-corpo'));
  if(itens.length>1)temporizador=setTimeout(()=>{indice++;faixa();},segundos*1000);
 }
 let listaVideos=[], chaveVideo=null, idVideo=null, tentativa;
@@ -72,6 +137,7 @@ function mostrarVideo(i,forcar=false){
  const seguinte=()=>mostrarVideo((listaVideos.findIndex(v=>v.id===idVideo)+1)%listaVideos.length,true);
  player.onended=()=>{if(listaVideos.length===1)player.play().catch(()=>{});else seguinte();};
  player.onerror=()=>{box.innerHTML='<p>Vídeo indisponível no momento.</p>';tentativa=setTimeout(seguinte,12000);};
+ iniciarVideo(box);
 }
 let chaveCentro=null, tempoCentro, indiceCentro=0;
 function centro(){
@@ -96,6 +162,7 @@ function centro(){
    player.loop=fila.length===1;
    player.onended=avancar;
    player.onerror=()=>{box.textContent='Vídeo indisponível.';tempoCentro=setTimeout(avancar,5000);};
+   iniciarVideo(box);
  }
  function avancar(){indiceCentro++;chaveCentro=null;centro();}
 }
@@ -145,7 +212,7 @@ function ofertas(){
 }
 async function atualizar(){
  if(ocupado)return;ocupado=true;
- try{dados=await pedido('totem');grade();faixa();atualizarVideos();ofertas();const locais=dados.horarios.ambientes||[{nome:'Secretaria',horario:dados.horarios.secretaria},{nome:'Biblioteca',horario:dados.horarios.biblioteca}];
+ try{dados=await pedido('totem');atualizarCacheDeVideos(dados);grade();faixa();atualizarVideos();ofertas();const locais=dados.horarios.ambientes||[{nome:'Secretaria',horario:dados.horarios.secretaria},{nome:'Biblioteca',horario:dados.horarios.biblioteca}];
  el('#horarios').innerHTML=locais.map(local=>'<div><b>'+h(local.nome)+'</b><p>'+h(local.horario)+'</p>'+(local.telefone?'<p>Tel. '+h(local.telefone)+'</p>':'')+'</div>').join('');el('#status').textContent='';}
  catch{if(dados?.dia!==diaAtual()){dados=null;grade();ofertas();faixa();atualizarVideos();}el('#status').textContent='Conexão indisponível · aguardando atualização.';}finally{ocupado=false;}
 }
