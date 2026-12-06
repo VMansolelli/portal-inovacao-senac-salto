@@ -23,3 +23,11 @@ test('conflito de retirada é informado ao balcão',async()=>{
   const mapa=criarMapaNeon({},async()=>({rows:[{resultado:{conflict:'Chave já retirada'}}]}));
   await assert.rejects(mapa.executar('pegar',{}),{status:409});
 });
+
+test('os dois espaços recebem o mesmo vídeo fixo do piloto',async()=>{
+  const video='https://midia.example/teste.mp4';
+  const banco=async()=>({rows:[{resultado:{dia:'2026-12-06',aulas:[]}}]});
+  const tela=await criarMapaNeon({MAPA_VIDEO_URL:video},banco).tela();
+  assert.deepEqual(tela.avisos.map(a=>[a.tipo,a.video]),[['Vídeo',video],['Reel',video]]);
+  assert.deepEqual((await criarMapaNeon({},banco).tela()).avisos,[]);
+});
