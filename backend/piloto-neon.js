@@ -6,6 +6,7 @@ import {createPortal} from './server.js';
 const origin = process.env.RENDER_EXTERNAL_URL || process.env.FRONTEND_ORIGIN;
 const portal = createPortal({
   FRONTEND_ORIGIN: origin,
+  MAPA_VIDEO_URL: process.env.MAPA_VIDEO_URL?.trim(),
   MAPA_NEON_ATIVO: 'sim',
   MAPA_NEON_URL: process.env.MAPA_NEON_URL,
   SUPABASE_URL: 'https://unused.invalid',
