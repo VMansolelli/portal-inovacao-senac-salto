@@ -1,3 +1,4 @@
+import {criarMapaNeon} from './neon-mapa.js';
 import {randomBytes,createHash} from 'node:crypto';
 import {today,day} from './mapa.js';
 import http from 'node:http';
@@ -5,6 +6,8 @@ import {pathToFileURL} from 'node:url';
 import {fields,workshop,photo,insist} from './validation.js';
 
 export function createPortal(config, remote = fetch) {
+  const neon=config.MAPA_NEON_ATIVO==='sim'?criarMapaNeon(config):null;
+  if(neon&&!config.MAPA_NEON_URL)throw Error('Configure MAPA_NEON_URL.');
   const origin = new URL(config.FRONTEND_ORIGIN).origin;
   const base = new URL(config.SUPABASE_URL);
   const adminIds = new Set([config.ADMIN_USER_ID, config.ADMIN_USER_IDS].filter(Boolean).join(',').split(',').map(id=>id.trim()).filter(Boolean));
@@ -109,8 +112,26 @@ export function createPortal(config, remote = fetch) {
       const mapAction=mapRequest?op.slice(5):'';
       const action=mapAction==='permissoes/lista'?'master/lista':mapAction==='permissoes/aprovar'?'master/aprovar':mapRequest?mapAction:op;
       const accessRpc=mapRequest?mapRpc:rpc;
+      if(neon && mapRequest){
+        if(req.method==='POST' && action==='entrar'){
+          limitarMovimentos(req);
+          const {email,senha}=await read(req);
+          const sessao=await neon.login(email,senha);
+          res.setHeader('Set-Cookie',sessionCookie('neon.'+sessao,28800));
+          return reply(200,{ok:true});
+        }
+        if(!['perfil','excel-consultar','excel-publicar','relatorio','balcao','pegar','entregar'].includes(action))
+          return reply(503,{erro:'Esta função está pausada durante a operação do mapa no Neon.'});
+      }
+      if(neon && op==='totem' && req.method==='GET')return reply(200,await neon.tela());
+      if(neon && op==='sair' && req.method==='POST' && token?.startsWith('neon.')){
+        await neon.sair(token.slice(5));
+        res.setHeader('Set-Cookie',sessionCookie('',0));
+        return reply(200,{ok:true});
+      }
       if(mapRequest && !['entrar','solicitar','ativar','balcao','pegar','entregar'].includes(action)){
-        staff=await verifiedUser(token);insist(await mapAllowed(staff),'Entre com uma conta autorizada para o Apoio.',403);
+        if(neon){await neon.validar(token?.startsWith('neon.')?token.slice(5):null);staff={id:null};}
+        else {staff=await verifiedUser(token);insist(await mapAllowed(staff),'Entre com uma conta autorizada para o Apoio.',403);}
         if(action.startsWith('master/')&&!['master/lista','master/aprovar'].includes(action))insist(staff.id===masterId,'Exclusivo de Victor.',403);
       }
       if(mapRequest && !['balcao','pegar','entregar','relatorio','excel-consultar','excel-publicar','perfil','entrar','ativar','solicitar','master/lista','master/aprovar','master/rejeitar','master/revogar'].includes(action))
@@ -248,7 +269,7 @@ export function createPortal(config, remote = fetch) {
             Object.assign(p,{pedido:b.pedido,revisao:b.revisao,indice:b.indice});
           }else{insist(uuid.test(b.id),'Escolha a chave retirada.');p.id=b.id;}
         }
-        return reply(200,await rpc(action,p,'chaves_excel_api'));
+        return reply(200,await (neon?neon.executar(action,p):rpc(action,p,'chaves_excel_api')));
       }
       if(mapRequest&&['excel-consultar','excel-publicar'].includes(action)){
         day(b.data);
@@ -262,7 +283,7 @@ export function createPortal(config, remote = fetch) {
             return {...fields(a,['turma','sala'],['docente','horario']),turno:a.turno};
           });
         }
-        return reply(200,await rpc(action,p,'mapa_excel_api'));
+        return reply(200,await (neon?neon.executar(action,p):rpc(action,p,'mapa_excel_api')));
       }
       let data;
       if(mapRequest)insist(['solicitar','ativar','entrar','master/aprovar','master/rejeitar'].includes(action),'Página não encontrada.',404);
