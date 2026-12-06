@@ -1,0 +1,32 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mapa local · Senac Salto</title><link rel="stylesheet" href="mapa.css"><script defer src="mapa-excel.js"></script></head><body><main><h1>Mapa local do totem</h1><p>Use o navegador do próprio totem. O mapa ficará disponível apenas neste aparelho, na data escolhida, enquanto o serviço estiver indisponível.</p><section id="editor"></section><section><h2>Vídeo de contingência</h2><label>Escolha no computador um MP4 aprovado pela Comunicação<input id="arquivo" type="file" accept="video/mp4,.mp4"></label><button id="remover" type="button">Retirar vídeo local</button><p id="resultado" role="status"></p></section><p><a href="totem.html">Abrir o totem neste aparelho</a></p></main><script>
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.addEventListener('DOMContentLoaded',()=>{
+ const editor=document.querySelector('#editor');
+ abrirImportacao(editor,async(acao,valor)=>{
+   const chave='senac-mapa-local-'+valor.data;
+   if(acao==='excel-consultar')return {revisao:localStorage.getItem(chave)};
+   if(acao==='excel-publicar'){
+     localStorage.setItem(chave,JSON.stringify({dia:valor.data,aulas:valor.aulas}));
+   }
+ });
+ const arquivo=document.querySelector('#arquivo'),remover=document.querySelector('#remover'),resultado=document.querySelector('#resultado');
+ async function gravarVideo(file){
+   arquivo.disabled=remover.disabled=true;
+   try{
+     const cache=await caches.open('senac-video-manual-v1');
+     if(file){
+       await cache.put('video-local-do-totem',new Response(file,{headers:{'Content-Type':'video/mp4'}}));
+       localStorage.setItem('senac-video-local-versao',String(Date.now()));
+     }else{
+       await cache.delete('video-local-do-totem');
+       localStorage.removeItem('senac-video-local-versao');
+     }
+     resultado.textContent=file?'Vídeo salvo neste aparelho.':'Vídeo local retirado.';
+   }catch{resultado.textContent='Falha ao salvar a alteração. Verifique o espaço e as permissões de armazenamento do navegador.';}
+   finally{arquivo.disabled=remover.disabled=false;arquivo.value='';}
+ }
+ arquivo.onchange=()=>{if(arquivo.files[0])gravarVideo(arquivo.files[0]);};
+ remover.onclick=()=>gravarVideo(null);
+ editor.querySelector('h2').textContent='Carregar mapa do Excel neste aparelho';
+});
+</script></body></html>
