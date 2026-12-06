@@ -47,7 +47,9 @@ export function criarMapaNeon(config, queryTeste) {
         const promessa=operacao('balcao',{}).then(({dia,aulas})=>({
           dia,aulas:aulas.map(({ocupada,indice,...aula})=>({...aula,chave_retirada:ocupada})),
           horarios:{ambientes:[]},itens:[],fotos:[],
-          avisos:config.MAPA_VIDEO_URL ? [{id:'video-fixo',tipo:'Vídeo',titulo:'Senac Salto',video:config.MAPA_VIDEO_URL}] : []
+          avisos:config.MAPA_VIDEO_URL ? ['Vídeo','Reel'].map((tipo,i)=>({
+            id:i===0?'video-fixo':'reel-fixo',tipo,titulo:'Senac Salto',video:config.MAPA_VIDEO_URL,videoFixo:true
+          })) : []
         }));
         const atual={dia,expira:Date.now()+3600000,promessa};
         cache=atual;
