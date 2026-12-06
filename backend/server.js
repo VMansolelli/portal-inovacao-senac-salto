@@ -150,7 +150,7 @@ export function createPortal(config, remote = fetch) {
           for(const a of info.avisos)if(a.arquivo)a.video=new URL('/storage/v1/object/public/totem-videos/'+encodeURIComponent(a.arquivo),base).href;
           return reply(200,info);
         }
-        if(op==='mapa/perfil')return reply(200,{master:staff.id===masterId,hoje:today()});
+        if(op==='mapa/perfil')return reply(200,{master:staff.id===masterId,hoje:today(),permissoesDisponiveis:!neon});
         if(mapRequest && action==='master/lista')return reply(200,await mapRpc(action,{}));
         if(op==='totem/versao')return reply(200,{versao:'midias-3',reelPorLink:false});
         if(op==='versao')return reply(200,{versao:'painel-3',recuperacao:'link e chave de reserva',mapa:'mapa-1',salas:(await mapRpc('salas',{})).length});
