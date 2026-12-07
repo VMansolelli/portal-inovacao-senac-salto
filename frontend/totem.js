@@ -100,12 +100,15 @@ for(const evento of ['pointerdown','keydown'])document.addEventListener(evento,a
 function grade(){
  const turno=escolha??turnoHora(horaAtual());
  for(const b of el('#turnos').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.turno)===turno));
- const lista=(dados?.dia===diaAtual()?dados.aulas:[]).filter(a=>(a.turno??turnoHora(a.inicio))===turno);
+ const local=document.body.classList.contains('local');
+ const mapa=local?lerMapaDoAparelho():dados;
+ const lista=(mapa?.dia===diaAtual()?mapa.aulas:[]).filter(a=>(a.turno??turnoHora(a.inicio))===turno);
  const porPagina=20;
  const total=Math.max(1,Math.ceil(lista.length/porPagina));pagina%=total;
  el('#pagina').textContent=total>1?(pagina+1)+' de '+total:'';
  const linhas=lista.slice(pagina*porPagina,(pagina+1)*porPagina);
- el('#aulas').innerHTML=linhas.map(a=>'<tr><td>'+h(a.turma)+'</td><td>'+h(a.sala)+'</td><td>'+h(a.docente||'—')+'</td><td>'+h(a.horario||(a.inicio&&a.fim?a.inicio.slice(0,5)+'–'+a.fim.slice(0,5):'—'))+'</td><td><span role="img" aria-label="'+(a.chave_retirada?'Chave retirada':'Chave disponível')+'" class="luz-chave '+(a.chave_retirada?'acesa':'')+'"></span></td></tr>').join('')||(dados?'<tr><td colspan="5">Sem aulas neste turno.</td></tr>':'');
+ el('#aulas').innerHTML=linhas.map(a=>'<tr><td>'+h(a.turma)+'</td><td>'+h(a.sala)+'</td><td>'+h(a.docente||'—')+'</td><td>'+h(a.horario||(a.inicio&&a.fim?a.inicio.slice(0,5)+'–'+a.fim.slice(0,5):'—'))+'</td><td><span role="img" aria-label="'+(a.chave_retirada?'Chave retirada':'Chave disponível')+'" class="luz-chave '+(a.chave_retirada?'acesa':'')+'"></span></td></tr>').join('')||(mapa?'<tr><td colspan="5">Sem aulas neste turno.</td></tr>':'');
+ if(local)el('#status').textContent=mapa?'Mapa local do dia · Confirme a retirada de chaves com o Apoio.':'Mapa do dia indisponível. Consulte o Apoio para localizar sua sala.';
 
 }
 function faixa(){
@@ -210,11 +213,38 @@ function ofertas(){
  el('#inscrever').hidden=convite;
  el('#inscrever').textContent=foto?'Envie sua foto →':!item.encerrada&&Number(item.vagas)>item.inscritos?'Inscreva-se →':'Ver oficina →';
 }
+let versaoVideoLocal = null;
+async function sincronizarVideoLocal(ativo){
+ const player=el('#video-local');
+ let versao=null;
+ try{if(ativo)versao=localStorage.getItem('senac-video-local-versao');}catch{}
+ if(versao===versaoVideoLocal)return;
+ versaoVideoLocal=versao;
+ if(player.hasAttribute('src')){
+   const url=player.src;
+   player.removeAttribute('src');player.load();URL.revokeObjectURL(url);
+ }
+ if(!versao)return;
+ try{
+   const cache=await caches.open('senac-video-manual-v1');
+   const copia=await cache.match('video-local-do-totem');
+   if(!copia)return;
+   const blob=await copia.blob();
+   if(versaoVideoLocal===versao)player.src=URL.createObjectURL(blob);
+ }catch{}
+}
+function lerMapaDoAparelho(){
+ try{
+   const mapa=JSON.parse(localStorage.getItem('senac-mapa-local-'+diaAtual()));
+   return mapa?.dia===diaAtual() && Array.isArray(mapa.aulas)?mapa:null;
+ }catch{return null;}
+}
+window.addEventListener('storage',()=>{if(document.body.classList.contains('local')){grade();sincronizarVideoLocal(true);}});
 async function atualizar(){
  if(ocupado)return;ocupado=true;
- try{dados=await pedido('totem');atualizarCacheDeVideos(dados);grade();faixa();atualizarVideos();ofertas();const locais=dados.horarios.ambientes||[{nome:'Secretaria',horario:dados.horarios.secretaria},{nome:'Biblioteca',horario:dados.horarios.biblioteca}];
+ try{dados=await pedido('totem');document.body.classList.remove('local');sincronizarVideoLocal(false);atualizarCacheDeVideos(dados);grade();faixa();atualizarVideos();ofertas();const locais=dados.horarios.ambientes||[{nome:'Secretaria',horario:dados.horarios.secretaria},{nome:'Biblioteca',horario:dados.horarios.biblioteca}];
  el('#horarios').innerHTML=locais.map(local=>'<div><b>'+h(local.nome)+'</b><p>'+h(local.horario)+'</p>'+(local.telefone?'<p>Tel. '+h(local.telefone)+'</p>':'')+'</div>').join('');el('#status').textContent='';}
- catch{if(dados?.dia!==diaAtual()){dados=null;grade();ofertas();faixa();atualizarVideos();}el('#status').textContent='Conexão indisponível · aguardando atualização.';}finally{ocupado=false;}
+ catch{document.body.classList.add('local');sincronizarVideoLocal(true);dados=null;grade();ofertas();faixa();atualizarVideos();if(el('#detalhe').open)el('#detalhe').close();}finally{ocupado=false;}
 }
 let giroOficinas;
 function programarOficinas(){
@@ -257,7 +287,7 @@ el('#detalhe').onclose=()=>{clearTimeout(espera);el('#detalheBody').replaceChild
 for(const ev of ['click','input','keydown'])document.addEventListener(ev,limparDepois);
 async function consultarTotem(){
  await atualizar();
- const segundos=dados?.horarios?.atualizacao_segundos??15;
+ const segundos=dados?.horarios?.atualizacao_segundos??60;
  setTimeout(consultarTotem,segundos*1000);
 }
-relogio();grade();consultarTotem();setInterval(()=>{relogio();pagina++;grade();},15000);programarOficinas();
+document.body.classList.add('local');sincronizarVideoLocal(true);relogio();grade();consultarTotem();setInterval(()=>{relogio();pagina++;grade();},15000);programarOficinas();
