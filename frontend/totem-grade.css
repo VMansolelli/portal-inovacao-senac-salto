@@ -75,3 +75,9 @@ main{grid-template-rows:6.5% auto minmax(0,1fr) minmax(10%,.36fr) auto}
 
 .quadrados .foto-comunidade>img{display:block;width:100%;height:72%;object-fit:contain;background:#00365e}
 .quadrados .foto-comunidade .oficina-copy{height:28%}
+
+/* No piloto, o Instagram assume o espaço reservado ao envio de fotos. */
+.quadrados > .oficinas { display: none; }
+.quadrados { grid-template-rows: minmax(0, 2.35fr) minmax(0, 1fr); }
+.quadrados:has(> #avaliacao[hidden]) { grid-template-rows: minmax(0, 1fr); }
+.quadrados #instagram { grid-row: 1; }

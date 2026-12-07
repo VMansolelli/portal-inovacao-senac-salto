@@ -59,7 +59,7 @@ async function render(){
  document.body.classList.toggle('acesso-mapa',!mode&&!staff);
  $('#sair').hidden=mode||!staff;
  if(!mode&&!staff){$('#print').hidden=true;$('#tabs').replaceChildren();gate();return;}
- $('#tabs').innerHTML=mode?'':Object.entries(tabs).map(([k,v])=>`<button data-action="tab" data-id="${k}" aria-current="${activeTab===k?'page':'false'}">${v}</button>`).join('');
+ $('#tabs').innerHTML=mode?'':Object.entries(tabs).filter(([k])=>k!=='acessos'||staff.permissoesDisponiveis!==false).map(([k,v])=>`<button data-action="tab" data-id="${k}" aria-current="${activeTab===k?'page':'false'}">${v}</button>`).join('');
  $('#print').hidden=true;
  try{
  if(mode){
@@ -99,8 +99,8 @@ const row=(title,sub,actions)=>`<article class="row"><div><strong>${esc(title)}<
 const dateField=()=>`<label>Data<input id="date" type="date" value="${date}" required></label>`;
 async function act(action,id){
  if(action==='turno'){turnoBalcao=Number(id);return render();}
- if(action==='retry')return render();
- if(action==='tab'){activeTab=id;return render();}
+ if(action==='retry'){say('');return render();}
+ if(action==='tab'){activeTab=id;say('');return render();}
  if(action==='pdf-chaves'){
    const dia=date;const lista=await api('relatorio',{data:dia});baixarRelatorioChaves(dia,lista,stamp);return;
  }

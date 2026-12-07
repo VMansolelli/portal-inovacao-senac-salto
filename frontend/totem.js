@@ -47,7 +47,8 @@ async function iniciarVideo(container) {
   const player = container.querySelector('video[data-video]');
   if (!player) return;
   const url = player.dataset.video;
-  if (!url.includes('/storage/v1/object/public/totem-videos/')) {
+  const fixo=player.hasAttribute('data-fixo');
+  if (!fixo && !url.includes('/storage/v1/object/public/totem-videos/')) {
     player.src = url;
     return;
   }
@@ -61,10 +62,13 @@ async function iniciarVideo(container) {
     if (player.isConnected && videosPublicados?.has(url)) player.src = local;
   } catch {
     if (videosLocais.get(url) === leitura) videosLocais.delete(url);
-    if (player.isConnected) player.dispatchEvent(new Event('error'));
+    if (player.isConnected) {
+      if (fixo) player.src=url;
+      else player.dispatchEvent(new Event('error'));
+    }
   }
 }
-const midia=a=>a.video?'<video autoplay muted playsinline loop aria-label="'+h(a.titulo)+'" data-video="'+h(a.video)+'">'+(a.legenda?'<track default kind="captions" srclang="pt-BR" label="Português" src="data:text/vtt;charset=utf-8,'+h(encodeURIComponent(a.legenda))+'">':'')+'</video>':a.foto?'<img alt="" src="'+h(a.foto)+'">':'';
+const midia=a=>a.video?'<video autoplay muted playsinline loop '+(a.videoFixo?'data-fixo ':'')+'aria-label="'+h(a.titulo)+'" data-video="'+h(a.video)+'">'+(a.legenda?'<track default kind="captions" srclang="pt-BR" label="Português" src="data:text/vtt;charset=utf-8,'+h(encodeURIComponent(a.legenda))+'">':'')+'</video>':a.foto?'<img alt="" src="'+h(a.foto)+'">':'';
 function abrir(html){el('#detalheBody').innerHTML=html;if(!el('#detalhe').open)el('#detalhe').showModal();}
 function detalhe(x){
  let html='<h2>'+h(x.titulo)+'</h2>'+midia(x)+'<p class="texto">'+h(x.descricao)+'</p>';
