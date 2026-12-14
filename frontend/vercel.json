@@ -1,8 +1,6 @@
 {
-  "redirects": [
-    { "source": "/totem.html", "destination": "https://senac-salto-mapa-piloto.onrender.com/totem.html", "permanent": false }
-  ],
-  "rewrites": [
-    { "source": "/api/:path*", "destination": "https://portal-inovacao-senac-salto-api.onrender.com/api/:path*" }
+  "routes": [
+    { "handle": "filesystem" },
+    { "src": "/api/(.*)", "dest": "https://portal-inovacao-senac-salto-api.onrender.com/api/$1" }
   ]
 }

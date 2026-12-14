@@ -75,3 +75,18 @@ main{grid-template-rows:6.5% auto minmax(0,1fr) minmax(10%,.36fr) auto}
 
 .quadrados .foto-comunidade>img{display:block;width:100%;height:72%;object-fit:contain;background:#00365e}
 .quadrados .foto-comunidade .oficina-copy{height:28%}
+
+/* A API do mapa fornece apenas aulas e chaves. */
+.somente-salas main{max-width:1180px;grid-template-rows:auto 1fr auto;padding:2vh 3vw;gap:2vh}
+.somente-salas header{border-bottom:3px solid var(--laranja);padding-bottom:1vh}
+.somente-salas .grade table{--letra-hora:clamp(10px,min(2.3vw,2vh),32px)}
+.somente-salas :is(th,td){font-size:var(--letra-hora);padding:.65vh .25em}
+.somente-salas th{background:var(--azul);color:white}
+.somente-salas tr:nth-child(even){background:#f3f7fa}
+.somente-salas .legenda-chave,.somente-salas #status{font-size:1rem;margin-top:.6rem}
+.somente-salas :is(#reel,#centro,.oficinas,#noticia,footer,#avaliacao){display:none}
+.somente-salas .midias,.somente-salas .quadrados{display:block;contain:none;width:100%;aspect-ratio:auto;height:14vh}
+.somente-salas #instagram{max-width:30rem;margin:auto}
+@media (max-aspect-ratio: 3/4){
+ .somente-salas .grade table{--letra-hora:clamp(10px,2.3vw,32px)}
+}

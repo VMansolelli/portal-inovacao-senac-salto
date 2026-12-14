@@ -18,7 +18,7 @@ let turnoBalcao;
 const desk=()=>location.hash==='#chaves';
 function say(msg){$('#status').textContent=msg;}
 async function api(action,data){
- const r=await fetch('/api/'+(action==='sair'?'sair':'mapa/'+action),data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
+ const r=await fetch('/api/piloto?op='+(action==='sair'?'sair':'mapa/'+action),data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
  let result;try{result=await r.json();}catch{throw Error('Serviço indisponível. Confira o deploy do backend.');}
  if(!r.ok)throw Object.assign(Error(result.erro||'Operação indisponível.'),{status:r.status});return result;
 }
@@ -50,7 +50,7 @@ async function entry(){
  await render();
 }
 function gate(){
- $('#page').innerHTML='<div class="acesso-quadro"><div class="acesso-marca"><b>Senac Salto</b><h1>Mapa de<br> salas<span>.</span></h1>'+$('.brand-mark').outerHTML+'</div><div class="acesso-form"><h2>Acesso ao Mapa de salas</h2><p>Entre com sua conta institucional para gerenciar o mapa.</p><form class="form">'+input('E-mail institucional','email','email','','required autocomplete="username"')+'<label>Senha<span class="senha-mapa"><input name="senha" type="password" autocomplete="current-password" required><button type="button" id="ver-senha">Mostrar</button></span></label>'+submit('Entrar no painel →')+'</form>'+btn('Solicitar acesso','solicitar')+btn('Ativar meu convite','ativar')+'<p role="alert" class="gate-error"></p></div></div>';
+ $('#page').innerHTML='<div class="acesso-quadro"><div class="acesso-marca"><b>Senac Salto</b><h1>Mapa de<br> salas<span>.</span></h1>'+$('.brand-mark').outerHTML+'</div><div class="acesso-form"><h2>Acesso ao Mapa de salas</h2><p>Entre com sua conta do Apoio para gerenciar o mapa.</p><form class="form">'+input('E-mail institucional','email','email','','required autocomplete="username"')+'<label>Senha<span class="senha-mapa"><input name="senha" type="password" autocomplete="current-password" required><button type="button" id="ver-senha">Mostrar</button></span></label>'+submit('Entrar no painel →')+'</form>'+'<p role="alert" class="gate-error"></p></div></div>';
  $('#ver-senha').onclick=e=>{const campo=$('.senha-mapa input');campo.type=campo.type==='password'?'text':'password';e.currentTarget.textContent=campo.type==='password'?'Mostrar':'Ocultar';};
  formWire($('#page form'),async d=>{await api('entrar',d);staff=await api('perfil');say('');await render();},$('.gate-error'));
 }
@@ -59,7 +59,7 @@ async function render(){
  document.body.classList.toggle('acesso-mapa',!mode&&!staff);
  $('#sair').hidden=mode||!staff;
  if(!mode&&!staff){$('#print').hidden=true;$('#tabs').replaceChildren();gate();return;}
- $('#tabs').innerHTML=mode?'':Object.entries(tabs).map(([k,v])=>`<button data-action="tab" data-id="${k}" aria-current="${activeTab===k?'page':'false'}">${v}</button>`).join('');
+ $('#tabs').innerHTML=mode?'':Object.entries(tabs).filter(([k])=>k!=='acessos'||staff.permissoesDisponiveis!==false).map(([k,v])=>`<button data-action="tab" data-id="${k}" aria-current="${activeTab===k?'page':'false'}">${v}</button>`).join('');
  $('#print').hidden=true;
  try{
  if(mode){
@@ -76,7 +76,18 @@ async function render(){
    $('#page').innerHTML=tools('Relatório de chaves',dateField())+'<p>Retiradas e devoluções da data escolhida, incluindo todas as chaves ainda em uso.</p>'+
     (lista.map(m=>row(m.aula.sala+' · '+m.aula.turma,'Retirada: '+m.retirante+' · '+stamp(m.retirada)+(m.devolucao?' | Devolução: '+m.devolvente+' · '+stamp(m.devolucao):' | Aguardando devolução'), '')).join('')||'<p>Nenhum movimento.</p>')+btn('Baixar relatório em PDF','pdf-chaves','','primary');
  }else if(activeTab==='qr'){
-   $('#page').innerHTML=tools('QR permanente das chaves','')+'<p>Leia o código para retirar ou devolver uma chave.</p><img class="qr" alt="QR de retirada e devolução de chaves" src="balcao-permanente.png" style="width:min(260px,85%);display:block"><div class="buttons"><a download href="balcao-permanente.png">Baixar PNG</a> <a download href="balcao-permanente.pdf">Baixar PDF</a></div>';
+   const oficial=location.origin==='https://portal-inovacao-senac-salto-fronten.vercel.app';
+   $('#page').innerHTML=tools('QR das chaves','')+
+     (oficial?'<p>Use este código no balcão para retirada e devolução.</p>':'<p>Somente para testes. Não distribua este código.</p>')+
+     '<div id="codigo" style="width:min(260px,85%)"></div>';
+   desenharQR($('#codigo'),location.origin+'/mapa.html#chaves');
+   if(oficial){
+     const link=document.createElement('a');
+     link.download='chaves-senac-salto.svg';
+     link.href='data:image/svg+xml;charset=utf-8,'+encodeURIComponent($('#codigo svg').outerHTML);
+     link.textContent='Baixar QR em SVG';
+     $('#page').append(link);
+   }
  }else{
   const list=await api('permissoes/lista');if(run!==generation)return;
   $('#page').innerHTML=tools('Permissões do Apoio','')+(list.map(x=>row(x.nome,x.email+' · '+x.estado,x.estado==='ativa'?(staff.master?btn('Excluir acesso','master/revogar',x.id,'danger'):''):btn('Aprovar / emitir convite','permissoes/aprovar',x.id)+(staff.master?btn('Rejeitar','master/rejeitar',x.id):''))).join('')||'<p>Nenhuma solicitação. </p>');
@@ -99,8 +110,8 @@ const row=(title,sub,actions)=>`<article class="row"><div><strong>${esc(title)}<
 const dateField=()=>`<label>Data<input id="date" type="date" value="${date}" required></label>`;
 async function act(action,id){
  if(action==='turno'){turnoBalcao=Number(id);return render();}
- if(action==='retry')return render();
- if(action==='tab'){activeTab=id;return render();}
+ if(action==='retry'){say('');return render();}
+ if(action==='tab'){activeTab=id;say('');return render();}
  if(action==='pdf-chaves'){
    const dia=date;const lista=await api('relatorio',{data:dia});baixarRelatorioChaves(dia,lista,stamp);return;
  }

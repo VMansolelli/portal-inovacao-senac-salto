@@ -47,7 +47,8 @@ async function iniciarVideo(container) {
   const player = container.querySelector('video[data-video]');
   if (!player) return;
   const url = player.dataset.video;
-  if (!url.includes('/storage/v1/object/public/totem-videos/')) {
+  const fixo=player.hasAttribute('data-fixo');
+  if (!fixo && !url.includes('/storage/v1/object/public/totem-videos/')) {
     player.src = url;
     return;
   }
@@ -61,10 +62,13 @@ async function iniciarVideo(container) {
     if (player.isConnected && videosPublicados?.has(url)) player.src = local;
   } catch {
     if (videosLocais.get(url) === leitura) videosLocais.delete(url);
-    if (player.isConnected) player.dispatchEvent(new Event('error'));
+    if (player.isConnected) {
+      if (fixo) player.src=url;
+      else player.dispatchEvent(new Event('error'));
+    }
   }
 }
-const midia=a=>a.video?'<video autoplay muted playsinline loop aria-label="'+h(a.titulo)+'" data-video="'+h(a.video)+'">'+(a.legenda?'<track default kind="captions" srclang="pt-BR" label="Português" src="data:text/vtt;charset=utf-8,'+h(encodeURIComponent(a.legenda))+'">':'')+'</video>':a.foto?'<img alt="" src="'+h(a.foto)+'">':'';
+const midia=a=>a.video?'<video autoplay muted playsinline loop '+(a.videoFixo?'data-fixo ':'')+'aria-label="'+h(a.titulo)+'" data-video="'+h(a.video)+'">'+(a.legenda?'<track default kind="captions" srclang="pt-BR" label="Português" src="data:text/vtt;charset=utf-8,'+h(encodeURIComponent(a.legenda))+'">':'')+'</video>':a.foto?'<img alt="" src="'+h(a.foto)+'">':'';
 function abrir(html){el('#detalheBody').innerHTML=html;if(!el('#detalhe').open)el('#detalhe').showModal();}
 function detalhe(x){
  let html='<h2>'+h(x.titulo)+'</h2>'+midia(x)+'<p class="texto">'+h(x.descricao)+'</p>';
@@ -95,13 +99,14 @@ el('#turnos').onclick=e=>{
  const b=e.target.closest('[data-turno]');if(!b)return;
  const selecionado=Number(b.dataset.turno);
  escolha=selecionado===turnoHora(horaAtual())?null:selecionado;pagina=0;adiarRetorno();grade();
+ if(Date.now()-ultimaConsulta>=60000)consultarTotem();
 };
 for(const evento of ['pointerdown','keydown'])document.addEventListener(evento,adiarRetorno);
 function grade(){
  const turno=escolha??turnoHora(horaAtual());
  for(const b of el('#turnos').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.turno)===turno));
  const lista=(dados?.dia===diaAtual()?dados.aulas:[]).filter(a=>(a.turno??turnoHora(a.inicio))===turno);
- const porPagina=20;
+ const porPagina=12;
  const total=Math.max(1,Math.ceil(lista.length/porPagina));pagina%=total;
  el('#pagina').textContent=total>1?(pagina+1)+' de '+total:'';
  const linhas=lista.slice(pagina*porPagina,(pagina+1)*porPagina);
@@ -255,9 +260,32 @@ function limparDepois(){clearTimeout(espera);if(el('#detalhe').open)espera=setTi
 el('.fechar').onclick=()=>el('#detalhe').close();
 el('#detalhe').onclose=()=>{clearTimeout(espera);el('#detalheBody').replaceChildren();};
 for(const ev of ['click','input','keydown'])document.addEventListener(ev,limparDepois);
+// A paginação continua local. O banco pode suspender entre leituras.
+let ultimaConsulta=0, proximaConsulta, consultando=false;
 async function consultarTotem(){
- await atualizar();
- const segundos=dados?.horarios?.atualizacao_segundos??15;
- setTimeout(consultarTotem,segundos*1000);
+ if(consultando)return;
+ clearTimeout(proximaConsulta);
+ if(document.hidden)return;
+ consultando=true;
+ ultimaConsulta=Date.now();
+ try{await atualizar();}
+ finally{
+   consultando=false;
+   const intervalo=dados?.dia===diaAtual()?900000:120000;
+   proximaConsulta=setTimeout(consultarTotem,intervalo);
+ }
 }
-relogio();grade();consultarTotem();setInterval(()=>{relogio();pagina++;grade();},15000);programarOficinas();
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)consultarTotem();
+});
+window.addEventListener('online',consultarTotem);
+let diaExibido=diaAtual();
+relogio();grade();consultarTotem();
+setInterval(()=>{
+ relogio();pagina++;
+ if(diaExibido!==diaAtual()){
+   diaExibido=diaAtual();pagina=0;escolha=null;consultarTotem();
+ }
+ grade();
+},15000);
+programarOficinas();
