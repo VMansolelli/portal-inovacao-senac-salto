@@ -71,7 +71,9 @@ test('categorias de falha independem dos detalhes privados',()=>{
 });
 test('prévia aceita a URI do papel de teste e rejeita credenciais mascaradas ou administrativas',async t=>{
   const url='postgresql://mapa_vercel:exemplo@ep-teste-pooler.exemplo.neon.tech/neondb?sslmode=require&channel_binding=require';
-  assert.equal(conexaoPrevia(' '+url+'\n'),url);
+  const direta=url.replace('-pooler.', '.');
+  assert.equal(conexaoPrevia(' '+url+'\n'),direta);
+  assert.equal(conexaoPrevia(direta),direta);
   const call=await run(t,http.createServer(handler));
   Object.assign(process.env,{VERCEL_GIT_COMMIT_REF:'teste/mapa-vercel',VERCEL_ENV:'preview',VERCEL_URL:'preview.example'});
   for(const [uri,tipo] of [[url.replace(':exemplo@',':*****@'),'URL_INVALIDA'],[url.replace('mapa_vercel','neondb_owner'),'PAPEL'],['texto privado','URL_INVALIDA']]){
@@ -92,7 +94,7 @@ test('driver Neon real, transporte HTTP simulado: tela, sessão, publicação se
   const chamadas=[];
   neonConfig.fetchFunction=async(url,options)=>{
     const {query,params}=JSON.parse(options.body);
-    chamadas.push({url,query,params});
+    chamadas.push({url,query,params,host:new URL(options.headers['Neon-Connection-String']).hostname});
     if(params[0]==='excel-publicar')return Response.json({message:'mensagem privada',code:'42501'},{status:400});
     const tela=params[0]==='balcao';
     const data={dia:today(),aulas:[{turma:'A',sala:'Sala 2',ocupada:true,indice:1}],abertas:[]};
@@ -105,6 +107,8 @@ test('driver Neon real, transporte HTTP simulado: tela, sessão, publicação se
   assert.equal(body.aulas[0].chave_retirada,true);
   assert.equal(body.aulas[0].indice,undefined);
   assert.equal(new URL(chamadas[0].url).protocol,'https:');
+  assert.equal(chamadas[0].host,'ep-teste.c-8.us-east-2.aws.neon.tech');
+  assert.deepEqual(chamadas[0].params,['balcao','{}']);
   const login=await call('piloto?op=mapa/entrar',{email:'teste@example.invalid',senha:'exemplo'});
   assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie').split(';')[0];
@@ -112,4 +116,25 @@ test('driver Neon real, transporte HTTP simulado: tela, sessão, publicação se
   assert.equal(publicar.status,503);
   assert.deepEqual(await publicar.json(),{erro:'Prévia: PERMISSAO'});
   assert.equal(chamadas.filter(c=>c.params[0]==='excel-publicar').length,1);
+});
+
+test('08P01: somente leitura de controle, sem expor a mensagem privada',async t=>{
+  const call=await run(t,http.createServer(handler));
+  Object.assign(process.env,{VERCEL_GIT_COMMIT_REF:'teste/mapa-vercel',VERCEL_ENV:'preview',VERCEL_URL:'preview.example',
+    MAPA_NEON_URL:'postgresql://mapa_vercel:exemplo@ep-teste-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require'});
+  const {neonConfig}=await import('../frontend/node_modules/@neondatabase/serverless/index.mjs');
+  const original=neonConfig.fetchFunction;
+  t.after(()=>{neonConfig.fetchFunction=original;});
+  for(const ok of [false,true]){
+    const pedidos=[];
+    neonConfig.fetchFunction=async(url,options)=>{
+      const {query}=JSON.parse(options.body);
+      pedidos.push(query);
+      if(query==='SELECT 1' && ok)return Response.json({command:'SELECT',fields:[],rows:[],rowCount:1});
+      return Response.json({message:'detalhes privados',code:'08P01'},{status:400});
+    };
+    const r=await call('piloto?op=mapa/balcao',{});
+    assert.deepEqual(await r.json(),{erro:'Prévia: '+(ok?'LEITURA':'SESSAO')+'_PROTOCOLO'});
+    assert.deepEqual(pedidos,['select mapa.chaves_excel_api($1,$2::jsonb) as resultado','SELECT 1']);
+  }
 });

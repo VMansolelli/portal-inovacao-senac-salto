@@ -5,16 +5,27 @@ const posts=new Set(['mapa/entrar','sair','mapa/excel-consultar','mapa/excel-pub
 let handle;
 // Cada operação é uma instrução independente. Não repetir gravações após timeout.
 async function query(sql,values){
-  let etapa='url';
+  let etapa='url', db;
   try {
     const connectionString=conexaoPrevia(process.env.MAPA_NEON_URL);
     etapa='driver';
     const {neon}=await import('@neondatabase/serverless');
-    const db=neon(connectionString,{fullResults:true});
+    db=neon(connectionString,{fullResults:true});
     etapa='https';
     return await db.query(sql,values,{fetchOptions:{signal:AbortSignal.timeout(15000)}});
   } catch(err) {
-    const codigo=etapa==='url' && err.message==='PAPEL'?'PAPEL':categoria(err,etapa);
+    let codigo=etapa==='url' && err.message==='PAPEL'?'PAPEL':categoria(err,etapa);
+    // Uma leitura de controle distingue falha da sessão de falha na operação.
+    // Não executar a operação original novamente, nem repetir qualquer escrita.
+    if (db && err.code==='08P01' && values?.[0]==='balcao' &&
+        sql==='select mapa.chaves_excel_api($1,$2::jsonb) as resultado') {
+      try {
+        await db.query('SELECT 1',[],{fetchOptions:{signal:AbortSignal.timeout(5000)}});
+        codigo='LEITURA_'+codigo;
+      } catch(controle) {
+        codigo='SESSAO_'+categoria(controle,'https');
+      }
+    }
     throw Object.assign(Error('Prévia: '+codigo),{status:503});
   }
 }

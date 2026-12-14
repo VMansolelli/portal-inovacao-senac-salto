@@ -20,6 +20,13 @@ export function categoria(err, etapa) {
   if (/sasl|password|authentication|not permitted to log in/i.test(err?.message)) return 'AUTENTICACAO';
   if (/endpoint.*(disabled|suspended|quota)/i.test(err?.message)) return 'CAPACIDADE';
   if (/endpoint.*(not found|does not exist)|project.*not found/i.test(err?.message)) return 'ENDPOINT';
+  if (codigo==='08P01') {
+    if (/bind message|parameter count|parameters.*requires/i.test(err.message)) return 'PROTOCOLO_PARAMETROS';
+    if (/startup parameter|startup packet|unsupported option/i.test(err.message)) return 'PROTOCOLO_INICIAL';
+    if (/login|role|user does not exist/i.test(err.message)) return 'PROTOCOLO_LOGIN';
+    if (/endpoint|project id|sni/i.test(err.message)) return 'PROTOCOLO_ENDPOINT';
+    return 'PROTOCOLO';
+  }
   if (etapa==='https') return /^[0-9A-Z]{5}$/.test(codigo||'')?'CONSULTA_'+codigo:'NEON_HTTPS';
   return etapa === 'consulta' ? 'CONSULTA' : 'CONEXAO';
 }
@@ -32,5 +39,7 @@ export function conexaoPrevia(valor) {
       || /^\*+$/.test(decodeURIComponent(url.password))
       || !['require','verify-full'].includes(url.searchParams.get('sslmode'))) throw Error('URL_INVALIDA');
   if (url.username !== 'mapa_vercel') throw Error('PAPEL');
-  return s;
+  // O endpoint direto do mesmo compute difere somente pelo sufixo no primeiro rótulo.
+  url.hostname=url.hostname.replace(/^(ep-[a-z0-9-]+)-pooler\./,'$1.');
+  return url.href;
 }
