@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {fields,workshop,photo,insist} from './validation.js';
 
 export function createPortal(config, remote = fetch) {
-  const neon=config.MAPA_NEON_ATIVO==='sim'?criarMapaNeon(config):null;
+  const neon=config.MAPA_NEON_ATIVO==='sim'?criarMapaNeon(config,config.queryMapa):null;
   if(neon&&!config.MAPA_NEON_URL)throw Error('Configure MAPA_NEON_URL.');
   const origin = new URL(config.FRONTEND_ORIGIN).origin;
   const base = new URL(config.SUPABASE_URL);
@@ -33,7 +33,7 @@ export function createPortal(config, remote = fetch) {
     throw Error('Configure as variáveis do Supabase e o identificador do administrador.');
   }
   const secure = origin.startsWith('https://');
-  const cookieName = secure ? '__Host-portal' : 'portal_local';
+  const cookieName = secure ? (config.queryMapa?'__Host-mapa':'__Host-portal') : 'portal_local';
   function sessionCookie(token, seconds) {
     return cookieName+'='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+seconds+(secure?'; Secure':'');
   }

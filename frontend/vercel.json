@@ -1,5 +1,8 @@
 {
-  "rewrites": [
-    { "source": "/api/:path*", "destination": "https://portal-inovacao-senac-salto-api.onrender.com/api/:path*" }
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    }
   ]
 }

@@ -52,7 +52,7 @@ export function criarMapaNeon(config, queryTeste) {
             {id:'reel-fixo',tipo:'Reel',video:config.MAPA_VIDEO_CENTRO || config.MAPA_VIDEO_URL}
           ].filter(item=>item.video).map(item=>({...item,titulo:'Senac Salto',videoFixo:true}))
         }));
-        const atual={dia,expira:Date.now()+3600000,promessa};
+        const atual={dia,expira:Date.now()+(config.cacheMapaMs??3600000),promessa};
         cache=atual;
         promessa.catch(()=>{if(cache===atual)cache=null;});
       }

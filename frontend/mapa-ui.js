@@ -18,7 +18,7 @@ let turnoBalcao;
 const desk=()=>location.hash==='#chaves';
 function say(msg){$('#status').textContent=msg;}
 async function api(action,data){
- const r=await fetch('/api/'+(action==='sair'?'sair':'mapa/'+action),data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
+ const r=await fetch('/api/piloto?op='+(action==='sair'?'sair':'mapa/'+action),data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
  let result;try{result=await r.json();}catch{throw Error('Serviço indisponível. Confira o deploy do backend.');}
  if(!r.ok)throw Object.assign(Error(result.erro||'Operação indisponível.'),{status:r.status});return result;
 }
@@ -76,7 +76,8 @@ async function render(){
    $('#page').innerHTML=tools('Relatório de chaves',dateField())+'<p>Retiradas e devoluções da data escolhida, incluindo todas as chaves ainda em uso.</p>'+
     (lista.map(m=>row(m.aula.sala+' · '+m.aula.turma,'Retirada: '+m.retirante+' · '+stamp(m.retirada)+(m.devolucao?' | Devolução: '+m.devolvente+' · '+stamp(m.devolucao):' | Aguardando devolução'), '')).join('')||'<p>Nenhum movimento.</p>')+btn('Baixar relatório em PDF','pdf-chaves','','primary');
  }else if(activeTab==='qr'){
-   $('#page').innerHTML=tools('QR permanente das chaves','')+'<p>Leia o código para retirar ou devolver uma chave.</p><img class="qr" alt="QR de retirada e devolução de chaves" src="balcao-permanente.png" style="width:min(260px,85%);display:block"><div class="buttons"><a download href="balcao-permanente.png">Baixar PNG</a> <a download href="balcao-permanente.pdf">Baixar PDF</a></div>';
+   $('#page').innerHTML=tools('QR das chaves · prévia','')+'<p>Somente para testes. Não distribua este código.</p><div id="codigo" style="width:min(260px,85%)"></div>';
+   desenharQR($('#codigo'),location.origin+'/mapa.html#chaves');
  }else{
   const list=await api('permissoes/lista');if(run!==generation)return;
   $('#page').innerHTML=tools('Permissões do Apoio','')+(list.map(x=>row(x.nome,x.email+' · '+x.estado,x.estado==='ativa'?(staff.master?btn('Excluir acesso','master/revogar',x.id,'danger'):''):btn('Aprovar / emitir convite','permissoes/aprovar',x.id)+(staff.master?btn('Rejeitar','master/rejeitar',x.id):''))).join('')||'<p>Nenhuma solicitação. </p>');

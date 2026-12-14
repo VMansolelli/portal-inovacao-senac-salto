@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import handler from '../frontend/api/piloto.mjs';
+import {createPortal} from './server.js';
+import {today} from './mapa.js';
+const origin='https://preview.example';
+async function run(t,server){
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  return (path,data,cookie='')=>fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{method:data?'POST':'GET',headers:{origin,cookie,'content-type':'application/json'},body:data?JSON.stringify(data):undefined});
+}
+test('prévia isolada, rotas e origem',async t=>{
+  const call=await run(t,http.createServer(handler));
+  Object.assign(process.env,{VERCEL_GIT_COMMIT_REF:'main',VERCEL_ENV:'production',VERCEL_URL:'preview.example',MAPA_NEON_URL:'mock'});
+  assert.equal((await call('piloto?op=totem')).status,503);
+  process.env.VERCEL_ENV='preview';
+  assert.equal((await call('piloto?op=totem')).status,503);
+  process.env.VERCEL_GIT_COMMIT_REF='teste/mapa-vercel';
+  assert.equal((await call('piloto?op=admin')).status,404);
+  assert.equal((await call('piloto?op=mapa/perfil')).status,403);
+  process.env.VERCEL_URL='outro.example';
+  assert.equal((await call('piloto?op=mapa/entrar',{})).status,403);
+});
+test('login, consulta, publicação de amanhã, tela do dia e saída com banco simulado',async t=>{
+ const amanha=new Date(Date.parse(today()+'T12:00Z')+86400000).toISOString().slice(0,10);
+ let publicado;
+ const call=await run(t,createPortal({FRONTEND_ORIGIN:origin,MAPA_NEON_ATIVO:'sim',MAPA_NEON_URL:'mock',SUPABASE_URL:'https://unused.invalid',SUPABASE_SECRET_KEY:'unused',SUPABASE_PUBLISHABLE_KEY:'unused',ADMIN_USER_ID:'unused',queryMapa:async(sql,args)=>{
+ if(sql.includes('mapa.sessao'))return {rowCount:1};
+ if(args[0]==='excel-publicar')publicado=JSON.parse(args[1]);
+ return {rows:[{resultado:args[0]==='balcao'?{dia:today(),aulas:[]}:{revisao:null}}]};
+ }}));
+ const login=await call('mapa/entrar',{email:'teste@example.invalid',senha:'teste'});
+ assert.equal(login.status,200);
+ const cookie=login.headers.get('set-cookie').split(';')[0];
+ assert.match(cookie,/^__Host-mapa=/);
+ assert.equal((await call('mapa/excel-consultar',{data:amanha},cookie)).status,200);
+ assert.equal((await call('mapa/excel-publicar',{data:amanha,revisao:null,aulas:[{turma:'Teste',sala:'Sala 1',turno:0}]},cookie)).status,200);
+ assert.equal(publicado.data,amanha);
+ assert.equal((await (await call('totem')).json()).dia,today());
+ assert.equal((await call('sair',{},cookie)).status,200);
+});
+
+test('consulta periódica é espaçada e pausa com a tela oculta',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../frontend/totem.js',import.meta.url),'utf8');
+ const script=source.slice(source.indexOf('let ultimaConsulta'),source.indexOf("document.addEventListener('visibilitychange'"));
+ let chamadas=0,espera=0;
+ const context={document:{hidden:false},dados:{dia:'hoje'},diaAtual:()=>'hoje',
+   atualizar:async()=>{chamadas++},clearTimeout(){},setTimeout(fn,ms){espera=ms}};
+ runInNewContext(script,context);
+ await context.consultarTotem();
+ assert.equal(espera,900000);
+ context.document.hidden=true;
+ await context.consultarTotem();
+ assert.equal(chamadas,1);
+ context.document.hidden=false;
+ context.dados=null;
+ await context.consultarTotem();
+ assert.equal(espera,120000);
+});
