@@ -1,12 +1,30 @@
+import {categoria,conexaoPrevia} from '../../backend/diagnostico-previa.js';
 import {createPortal} from '../../backend/server.js';
 const gets=new Set(['totem','mapa/perfil']);
 const posts=new Set(['mapa/entrar','sair','mapa/excel-consultar','mapa/excel-publicar','mapa/relatorio','mapa/balcao','mapa/pegar','mapa/entregar']);
 let handle, pool;
 async function query(sql,values){
-  pool ??= import('pg').then(({default:pg})=>new pg.Pool({
-    connectionString:process.env.MAPA_NEON_URL,max:2,connectionTimeoutMillis:8000,query_timeout:12000,allowExitOnIdle:true
-  }));
-  return (await pool).query(sql,values);
+  let etapa='url', client;
+  try {
+    const connectionString=conexaoPrevia(process.env.MAPA_NEON_URL);
+    etapa='driver';
+    if(!pool){
+      const driver=await import('pg');
+      const Pool=driver.Pool ?? driver.default.Pool;
+      if(!pool){
+        pool=new Pool({connectionString,max:2,connectionTimeoutMillis:12000,
+          query_timeout:12000,idleTimeoutMillis:5000,allowExitOnIdle:true});
+        pool.on('error',()=>console.warn('Prévia: conexão ociosa encerrada'));
+      }
+    }
+    etapa='conexao';
+    client=await pool.connect();
+    etapa='consulta';
+    return await client.query(sql,values);
+  } catch(err) {
+    const codigo=etapa==='url' && err.message==='PAPEL'?'PAPEL':categoria(err,etapa);
+    throw Object.assign(Error('Prévia: '+codigo),{status:503});
+  } finally { client?.release(); }
 }
 export default async function handler(req,res){
   const env=process.env;

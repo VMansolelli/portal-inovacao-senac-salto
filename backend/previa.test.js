@@ -60,3 +60,24 @@ test('consulta periódica é espaçada e pausa com a tela oculta',async()=>{
  await context.consultarTotem();
  assert.equal(espera,120000);
 });
+
+import {categoria,conexaoPrevia} from './diagnostico-previa.js';
+test('categorias de falha independem dos detalhes privados',()=>{
+  for(const [code,tipo] of Object.entries({'42501':'PERMISSAO','28P01':'AUTENTICACAO','42883':'ESTRUTURA','ENOTFOUND':'DNS','ETIMEDOUT':'TEMPO'})){
+    assert.equal(categoria({code,message:'evento privado'},'consulta'),tipo);
+  }
+  assert.equal(categoria(new Error('evento privado'),'consulta'),'CONSULTA');
+  assert.equal(categoria(new Error('evento privado'),'driver'),'DRIVER');
+});
+test('prévia aceita a URI do papel de teste e rejeita credenciais mascaradas ou administrativas',async t=>{
+  const url='postgresql://mapa_vercel:exemplo@ep-teste-pooler.exemplo.neon.tech/neondb?sslmode=require&channel_binding=require';
+  assert.equal(conexaoPrevia(' '+url+'\n'),url);
+  const call=await run(t,http.createServer(handler));
+  Object.assign(process.env,{VERCEL_GIT_COMMIT_REF:'teste/mapa-vercel',VERCEL_ENV:'preview',VERCEL_URL:'preview.example'});
+  for(const [uri,tipo] of [[url.replace(':exemplo@',':*****@'),'URL_INVALIDA'],[url.replace('mapa_vercel','neondb_owner'),'PAPEL'],['texto privado','URL_INVALIDA']]){
+    process.env.MAPA_NEON_URL=uri;
+    const res=await call('piloto?op=totem');
+    assert.equal(res.status,503);
+    assert.deepEqual(await res.json(),{erro:'Prévia: '+tipo});
+  }
+});
