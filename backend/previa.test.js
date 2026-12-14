@@ -81,3 +81,35 @@ test('prévia aceita a URI do papel de teste e rejeita credenciais mascaradas ou
     assert.deepEqual(await res.json(),{erro:'Prévia: '+tipo});
   }
 });
+
+test('driver Neon real, transporte HTTP simulado: tela, sessão, publicação sem repetição',async t=>{
+  const call=await run(t,http.createServer(handler));
+  Object.assign(process.env,{VERCEL_GIT_COMMIT_REF:'teste/mapa-vercel',VERCEL_ENV:'preview',VERCEL_URL:'preview.example',
+    MAPA_NEON_URL:'postgresql://mapa_vercel:exemplo@ep-teste-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require'});
+  const {neonConfig}=await import('../frontend/node_modules/@neondatabase/serverless/index.mjs');
+  const original=neonConfig.fetchFunction;
+  t.after(()=>{neonConfig.fetchFunction=original;});
+  const chamadas=[];
+  neonConfig.fetchFunction=async(url,options)=>{
+    const {query,params}=JSON.parse(options.body);
+    chamadas.push({url,query,params});
+    if(params[0]==='excel-publicar')return Response.json({message:'mensagem privada',code:'42501'},{status:400});
+    const tela=params[0]==='balcao';
+    const data={dia:today(),aulas:[{turma:'A',sala:'Sala 2',ocupada:true,indice:1}],abertas:[]};
+    return Response.json({command:'SELECT',rowCount:1,fields:tela?[{name:'resultado',dataTypeID:3802}]:[],
+      rows:tela?[[JSON.stringify(data)]]:[]});
+  };
+  const tela=await call('piloto?op=totem');
+  const body=await tela.json();
+  assert.equal(tela.status,200,JSON.stringify(body));
+  assert.equal(body.aulas[0].chave_retirada,true);
+  assert.equal(body.aulas[0].indice,undefined);
+  assert.equal(new URL(chamadas[0].url).protocol,'https:');
+  const login=await call('piloto?op=mapa/entrar',{email:'teste@example.invalid',senha:'exemplo'});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie').split(';')[0];
+  const publicar=await call('piloto?op=mapa/excel-publicar',{data:today(),revisao:null,aulas:[{turma:'A',sala:'Sala 2',turno:1}]},cookie);
+  assert.equal(publicar.status,503);
+  assert.deepEqual(await publicar.json(),{erro:'Prévia: PERMISSAO'});
+  assert.equal(chamadas.filter(c=>c.params[0]==='excel-publicar').length,1);
+});

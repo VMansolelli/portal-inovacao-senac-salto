@@ -2,29 +2,21 @@ import {categoria,conexaoPrevia} from '../../backend/diagnostico-previa.js';
 import {createPortal} from '../../backend/server.js';
 const gets=new Set(['totem','mapa/perfil']);
 const posts=new Set(['mapa/entrar','sair','mapa/excel-consultar','mapa/excel-publicar','mapa/relatorio','mapa/balcao','mapa/pegar','mapa/entregar']);
-let handle, pool;
+let handle;
+// Cada operação é uma instrução independente. Não repetir gravações após timeout.
 async function query(sql,values){
-  let etapa='url', client;
+  let etapa='url';
   try {
     const connectionString=conexaoPrevia(process.env.MAPA_NEON_URL);
     etapa='driver';
-    if(!pool){
-      const driver=await import('pg');
-      const Pool=driver.Pool ?? driver.default.Pool;
-      if(!pool){
-        pool=new Pool({connectionString,max:2,connectionTimeoutMillis:12000,
-          query_timeout:12000,idleTimeoutMillis:5000,allowExitOnIdle:true});
-        pool.on('error',()=>console.warn('Prévia: conexão ociosa encerrada'));
-      }
-    }
-    etapa='conexao';
-    client=await pool.connect();
-    etapa='consulta';
-    return await client.query(sql,values);
+    const {neon}=await import('@neondatabase/serverless');
+    const db=neon(connectionString,{fullResults:true});
+    etapa='https';
+    return await db.query(sql,values,{fetchOptions:{signal:AbortSignal.timeout(15000)}});
   } catch(err) {
     const codigo=etapa==='url' && err.message==='PAPEL'?'PAPEL':categoria(err,etapa);
     throw Object.assign(Error('Prévia: '+codigo),{status:503});
-  } finally { client?.release(); }
+  }
 }
 export default async function handler(req,res){
   const env=process.env;

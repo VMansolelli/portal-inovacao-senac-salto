@@ -2,7 +2,9 @@
 export function categoria(err, etapa) {
   if (etapa === 'url') return 'URL_INVALIDA';
   if (etapa === 'driver') return 'DRIVER';
-  const codigo = err?.code || err?.cause?.code;
+  const origem = err?.sourceError ?? err;
+  if(origem?.name==='TimeoutError')return 'TEMPO';
+  const codigo = err?.code || origem?.code || origem?.cause?.code;
   switch (codigo) {
     case '28P01': case '28000': return 'AUTENTICACAO';
     case '42501': return 'PERMISSAO';
@@ -17,6 +19,8 @@ export function categoria(err, etapa) {
   if (/ssl|tls|certificate/i.test(err?.message)) return 'TLS';
   if (/sasl|password|authentication|not permitted to log in/i.test(err?.message)) return 'AUTENTICACAO';
   if (/endpoint.*(disabled|suspended|quota)/i.test(err?.message)) return 'CAPACIDADE';
+  if (/endpoint.*(not found|does not exist)|project.*not found/i.test(err?.message)) return 'ENDPOINT';
+  if (etapa==='https') return /^[0-9A-Z]{5}$/.test(codigo||'')?'CONSULTA_'+codigo:'NEON_HTTPS';
   return etapa === 'consulta' ? 'CONSULTA' : 'CONEXAO';
 }
 
