@@ -90,3 +90,4 @@ main{grid-template-rows:6.5% auto minmax(0,1fr) minmax(10%,.36fr) auto}
 @media (max-aspect-ratio: 3/4){
  .somente-salas .grade table{--letra-hora:clamp(10px,2.3vw,32px)}
 }
+.legenda-chave[hidden]{display:none}

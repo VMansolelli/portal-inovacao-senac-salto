@@ -42,6 +42,16 @@ export default async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
   function error(status,erro){res.statusCode=status;res.end(JSON.stringify({erro}));}
+  // Esta branch permite exercitar a tela sem chaves, contas ou bancos reais.
+  if(env.VERCEL_ENV==='preview' && env.VERCEL_GIT_COMMIT_REF==='otimizacao/totem-resiliente' &&
+     req.method==='GET' && op==='totem'){
+    const dia=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+    const aulas=[6,7,10].flatMap((n,turno)=>Array.from({length:n},(_,i)=>({
+      turma:'Turma de teste '+(i+1),sala:'Sala '+(i+1),turno,docente:'Demonstração',
+      horario:['08:00 às 12:00','13:30 às 17:30','19:00 às 22:30'][turno],chave_retirada:i===0
+    })));
+    return res.end(JSON.stringify({dia,aulas,demonstracao:true}));
+  }
   if(!url)return error(503,'Mapa indisponível neste ambiente.');
   if(!(req.method==='GET'?gets:req.method==='POST'?posts:new Set()).has(op))return error(404,'Operação indisponível.');
   if(req.method==='POST'&&!origins.includes(req.headers.origin))return error(403,'Origem inválida.');
@@ -50,6 +60,7 @@ export default async function handler(req,res){
   if(instancia?.url!==url || instancia.origin!==origin || instancia.producao!==producao){
     const server=createPortal({
       FRONTEND_ORIGIN:origin,
+      conteudoAtivo:env.TOTEM_CONTEUDO_ATIVO==='sim',
       queryMapa:(sql,values)=>query(sql,values,url,producao),cacheMapaMs:10000,
       SUPABASE_URL:'https://unused.invalid',SUPABASE_SECRET_KEY:'unused',
       SUPABASE_PUBLISHABLE_KEY:'unused',ADMIN_USER_ID:'unused'

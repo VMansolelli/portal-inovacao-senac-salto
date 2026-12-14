@@ -2,6 +2,7 @@
 let dados, pagina=0, indice=0, oportunidade=0, oficinaAtual, ocupado=false, temporizador, assinatura='';
 const turnoHora=v=>v<'13:00'?0:v<'19:00'?1:2;
 // Os uploads do painel recebem um endereço único por arquivo.
+const falhasVideo=new Map();
 const videosLocais = new Map();
 let videosPublicados = null;
 const cacheDeVideos = Promise.resolve()
@@ -31,9 +32,12 @@ async function carregarVideo(url) {
   const cache = await cacheDeVideos;
   let resposta = await cache?.match(url).catch(() => null);
   if (!resposta) {
-    resposta = await fetch(url);
-    if (resposta.status !== 200) throw new Error('Vídeo indisponível');
+    if(Date.now() < (falhasVideo.get(url)||0)) throw Error('Aguarde');
+    resposta = await fetch(url,{signal:AbortSignal.timeout(90000)});
+    if (resposta.status !== 200 || resposta.headers.get('Content-Type')?.includes('text/html')) throw new Error('Vídeo indisponível');
     const arquivo = await resposta.blob();
+    if(!arquivo.size) throw Error('Arquivo vazio');
+    falhasVideo.delete(url);
     if (cache && videosPublicados?.has(url)) {
       // Se o disco estiver cheio, a cópia em memória ainda serve para as repetições.
       await cache.put(url, new Response(arquivo)).catch(() => {});
@@ -49,12 +53,16 @@ async function iniciarVideo(container) {
   const url = player.dataset.video;
   const fixo=player.hasAttribute('data-fixo');
   if (!fixo && !url.includes('/storage/v1/object/public/totem-videos/')) {
-    player.src = url;
+    // Evitar streaming em loop de um endereço externo sem cache controlado.
+    player.dispatchEvent(new Event('error'));
     return;
   }
   let leitura = videosLocais.get(url);
   if (!leitura) {
-    leitura = carregarVideo(url);
+    leitura = carregarVideo(url).catch(erro=>{
+      if(!(falhasVideo.get(url)>Date.now()))falhasVideo.set(url, Date.now()+15*60000);
+      throw erro;
+    });
     videosLocais.set(url, leitura);
   }
   try {
@@ -63,8 +71,7 @@ async function iniciarVideo(container) {
   } catch {
     if (videosLocais.get(url) === leitura) videosLocais.delete(url);
     if (player.isConnected) {
-      if (fixo) player.src=url;
-      else player.dispatchEvent(new Event('error'));
+      player.dispatchEvent(new Event('error'));
     }
   }
 }
@@ -81,7 +88,7 @@ function detalhe(x){
  iniciarVideo(el('#detalheBody'));
  const form=el('#inscricao');if(form)form.onsubmit=async e=>{
   e.preventDefault();const botao=form.querySelector('button');botao.disabled=true;
-  try{await pedido('totem/inscrever',{...Object.fromEntries(new FormData(form)),workshop:x.id});form.reset();if(form.isConnected)abrir('<h2>Inscrição confirmada</h2><p>'+h(x.titulo)+'</p>');await atualizar();}
+  try{await pedido('totem/inscrever',{...Object.fromEntries(new FormData(form)),workshop:x.id});form.reset();if(form.isConnected)abrir('<h2>Inscrição confirmada</h2><p>'+h(x.titulo)+'</p>');await consultarConteudo(true);}
   catch(err){form.querySelector('p').textContent=err.message;}finally{botao.disabled=false;}
  };
 }
@@ -106,11 +113,11 @@ function grade(){
  const turno=escolha??turnoHora(horaAtual());
  for(const b of el('#turnos').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.turno)===turno));
  const lista=(dados?.dia===diaAtual()?dados.aulas:[]).filter(a=>(a.turno??turnoHora(a.inicio))===turno);
- const porPagina=12;
+ const porPagina=onlineMidia?8:12;
  const total=Math.max(1,Math.ceil(lista.length/porPagina));pagina%=total;
  el('#pagina').textContent=total>1?(pagina+1)+' de '+total:'';
  const linhas=lista.slice(pagina*porPagina,(pagina+1)*porPagina);
- el('#aulas').innerHTML=linhas.map(a=>'<tr><td>'+h(a.turma)+'</td><td>'+h(a.sala)+'</td><td>'+h(a.docente||'—')+'</td><td>'+h(a.horario||(a.inicio&&a.fim?a.inicio.slice(0,5)+'–'+a.fim.slice(0,5):'—'))+'</td><td><span role="img" aria-label="'+(a.chave_retirada?'Chave retirada':'Chave disponível')+'" class="luz-chave '+(a.chave_retirada?'acesa':'')+'"></span></td></tr>').join('')||(dados?'<tr><td colspan="5">Sem aulas neste turno.</td></tr>':'');
+ el('#aulas').innerHTML=linhas.map(a=>'<tr><td>'+h(a.turma)+'</td><td>'+h(a.sala)+'</td><td>'+h(a.docente||'—')+'</td><td>'+h(a.horario||(a.inicio&&a.fim?a.inicio.slice(0,5)+'–'+a.fim.slice(0,5):'—'))+'</td><td>'+(copiaLocal?'—':'<span role="img" aria-label="'+(a.chave_retirada?'Chave retirada':'Chave disponível')+'" class="luz-chave '+(a.chave_retirada?'acesa':'')+'"></span>')+'</td></tr>').join('')||(dados&&!copiaLocal?'<tr><td colspan="5">Sem aulas neste turno.</td></tr>':'');
 
 }
 function faixa(){
@@ -141,7 +148,7 @@ function mostrarVideo(i,forcar=false){
  const player=box.querySelector('video');
  const seguinte=()=>mostrarVideo((listaVideos.findIndex(v=>v.id===idVideo)+1)%listaVideos.length,true);
  player.onended=()=>{if(listaVideos.length===1)player.play().catch(()=>{});else seguinte();};
- player.onerror=()=>{box.innerHTML='<p>Vídeo indisponível no momento.</p>';tentativa=setTimeout(seguinte,12000);};
+ player.onerror=()=>{box.innerHTML='<p>Vídeo indisponível no momento.</p>';tentativa=setTimeout(seguinte,listaVideos.length===1?900000:30000);};
  iniciarVideo(box);
 }
 let chaveCentro=null, tempoCentro, indiceCentro=0;
@@ -166,7 +173,7 @@ function centro(){
    player.oncontextmenu=e=>e.preventDefault();
    player.loop=fila.length===1;
    player.onended=avancar;
-   player.onerror=()=>{box.textContent='Vídeo indisponível.';tempoCentro=setTimeout(avancar,5000);};
+   player.onerror=()=>{box.textContent='Vídeo indisponível.';tempoCentro=setTimeout(avancar,fila.length===1?900000:30000);};
    iniciarVideo(box);
  }
  function avancar(){indiceCentro++;chaveCentro=null;centro();}
@@ -215,11 +222,75 @@ function ofertas(){
  el('#inscrever').hidden=convite;
  el('#inscrever').textContent=foto?'Envie sua foto →':!item.encerrada&&Number(item.vagas)>item.inscritos?'Inscreva-se →':'Ver oficina →';
 }
+// As mídias só entram após a validação do Render. Nenhuma consulta extra por padrão.
+let conteudoAtivo=false;
+let onlineMidia=false, versaoMidia='', buscandoMidia=false, timerMidia;
+let copiaLocal=false, demonstracao=false, ultimaGrade;
+function exibirConteudo(info){
+ const {itens=[],avisos=[],horarios={},fotos=[]}=info||{};
+ Object.assign(dados,{itens,avisos,horarios,fotos});
+ onlineMidia=!!info;
+ document.body.classList.toggle('somente-salas',!onlineMidia);
+ if(info)atualizarCacheDeVideos(info);
+ faixa();atualizarVideos();ofertas();grade();
+ const locais=horarios.ambientes||[{nome:'Secretaria',horario:horarios.secretaria},{nome:'Biblioteca',horario:horarios.biblioteca}];
+ el('#horarios').innerHTML=locais.map(local=>'<div><b>'+h(local.nome)+'</b><p>'+h(local.horario)+'</p>'+(local.telefone?'<p>Tel. '+h(local.telefone)+'</p>':'')+'</div>').join('');
+}
+async function consultarConteudo(forcar=false){
+ if(!conteudoAtivo||copiaLocal||demonstracao||buscandoMidia||document.hidden)return;
+ clearTimeout(timerMidia);
+ buscandoMidia=true;
+ try{
+   const r=await fetch('/api/totem/conteudo',{cache:'no-store',credentials:'omit',
+     headers:versaoMidia&&!forcar?{'If-None-Match':versaoMidia}:{},signal:AbortSignal.timeout(45000)});
+   if(!conteudoAtivo||copiaLocal)return;
+   if(r.status===304 && onlineMidia)return;
+   if(!r.ok)throw Error();
+   const info=await r.json();
+   if(!Array.isArray(info.itens)||!Array.isArray(info.avisos)||!Array.isArray(info.fotos)
+       ||!info.horarios||info.horarios.ambientes!=null&&!Array.isArray(info.horarios.ambientes))throw Error();
+   exibirConteudo(info);
+   versaoMidia=r.headers.get('ETag')||'';
+ }catch{
+   versaoMidia='';
+   exibirConteudo(null);
+ }finally{
+   buscandoMidia=false;
+   timerMidia=setTimeout(()=>{timerMidia=null;consultarConteudo();},1800000);
+ }
+}
+function statusGrade(texto){
+ el('#status').textContent=(demonstracao?'Demonstração · dados fictícios. ':'')+texto;
+ el('.legenda-chave').hidden=copiaLocal;
+}
+function restaurar(){
+ const salva=gradeLocal.ler(diaAtual());
+ const registro=ultimaGrade?.dia===diaAtual()?ultimaGrade:salva;
+ if(!registro)ultimaGrade=null;
+ demonstracao=registro?.demonstracao===true;
+ copiaLocal=true;
+ Object.assign(dados,{dia:diaAtual(),aulas:registro?.aulas||[]});
+ const hora=registro && new Date(registro.instante).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'});
+ statusGrade(registro?'Cópia local das '+hora+' · confirme as chaves no balcão.':'Aguardando a programação de hoje.');
+ grade();
+}
 async function atualizar(){
- if(ocupado)return;ocupado=true;
- try{dados=await pedido('totem');atualizarCacheDeVideos(dados);grade();faixa();atualizarVideos();ofertas();const locais=dados.horarios.ambientes||[{nome:'Secretaria',horario:dados.horarios.secretaria},{nome:'Biblioteca',horario:dados.horarios.biblioteca}];
- el('#horarios').innerHTML=locais.map(local=>'<div><b>'+h(local.nome)+'</b><p>'+h(local.horario)+'</p>'+(local.telefone?'<p>Tel. '+h(local.telefone)+'</p>':'')+'</div>').join('');el('#status').textContent='';}
- catch{if(dados?.dia!==diaAtual()){dados=null;grade();ofertas();faixa();atualizarVideos();}el('#status').textContent='Conexão indisponível · aguardando atualização.';}finally{ocupado=false;}
+ if(ocupado)return;
+ ocupado=true;
+ try{
+   const resposta=await pedido('totem');
+   demonstracao=!!resposta.demonstracao;
+   ultimaGrade=gradeLocal.salvar(resposta,diaAtual());
+   Object.assign(dados,{dia:resposta.dia,aulas:resposta.aulas});
+   copiaLocal=false;
+   conteudoAtivo=resposta.conteudoAtivo===true && !demonstracao;
+   if(!conteudoAtivo && onlineMidia){versaoMidia='';exibirConteudo(null);}
+   if(conteudoAtivo && !timerMidia)consultarConteudo();
+   statusGrade('');
+   grade();
+   return true;
+ }catch{restaurar();return false;}
+ finally{ocupado=false;}
 }
 let giroOficinas;
 function programarOficinas(){
@@ -261,30 +332,43 @@ el('.fechar').onclick=()=>el('#detalhe').close();
 el('#detalhe').onclose=()=>{clearTimeout(espera);el('#detalheBody').replaceChildren();};
 for(const ev of ['click','input','keydown'])document.addEventListener(ev,limparDepois);
 // A paginação continua local. O banco pode suspender entre leituras.
-let ultimaConsulta=0, proximaConsulta, consultando=false;
+let ultimaConsulta=0, falhasGrade=0, proximaConsulta, consultando=false;
 async function consultarTotem(){
  if(consultando)return;
  clearTimeout(proximaConsulta);
  if(document.hidden)return;
  consultando=true;
  ultimaConsulta=Date.now();
- try{await atualizar();}
+ let sucesso;
+ try{sucesso=await atualizar();}
  finally{
    consultando=false;
-   const intervalo=dados?.dia===diaAtual()?900000:120000;
+   falhasGrade=sucesso===false?Math.min(4,falhasGrade+1):0;
+   const intervalo=falhasGrade?Math.min(900000,120000*2**(falhasGrade-1)):(dados?.dia===diaAtual()?900000:120000);
    proximaConsulta=setTimeout(consultarTotem,intervalo);
  }
 }
 document.addEventListener('visibilitychange',()=>{
- if(!document.hidden)consultarTotem();
+ if(!document.hidden){
+   if(diaExibido!==diaAtual()||Date.now()-ultimaConsulta>=900000||copiaLocal){
+     diaExibido=diaAtual();restaurar();consultarTotem();
+   }else if(!consultando){
+     clearTimeout(proximaConsulta);
+     proximaConsulta=setTimeout(consultarTotem,900000-(Date.now()-ultimaConsulta));
+   }
+   if(!timerMidia && !copiaLocal)consultarConteudo();
+ }
 });
 window.addEventListener('online',consultarTotem);
+window.addEventListener('offline',()=>{restaurar();if(onlineMidia){versaoMidia='';exibirConteudo(null);}});
 let diaExibido=diaAtual();
-relogio();grade();consultarTotem();
+dados={aulas:[],avisos:[],itens:[],fotos:[],horarios:{}};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/totem-sw.js',{scope:'/totem.html'}).catch(()=>{});
+relogio();restaurar();consultarTotem();
 setInterval(()=>{
  relogio();pagina++;
  if(diaExibido!==diaAtual()){
-   diaExibido=diaAtual();pagina=0;escolha=null;consultarTotem();
+   diaExibido=diaAtual();pagina=0;escolha=null;restaurar();consultarTotem();
  }
  grade();
 },15000);

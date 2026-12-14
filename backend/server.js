@@ -1,3 +1,4 @@
+import {criarConteudoTotem} from './conteudo-totem.js';
 import {criarMapaNeon} from './neon-mapa.js';
 import {randomBytes,createHash} from 'node:crypto';
 import {today,day} from './mapa.js';
@@ -82,6 +83,17 @@ export function createPortal(config, remote = fetch) {
     insist(obj && typeof obj==='object' && !Array.isArray(obj),'Dados inválidos.');
     return obj;
   }
+  const conteudoTotem=criarConteudoTotem(async()=>{
+    const info=await rpc('tela',{},'totem_api');
+    if(config.TOTEM_VIDEOS_ATIVOS==='sim'){
+      for(const a of info.avisos)if(a.arquivo)a.video=new URL('/storage/v1/object/public/totem-videos/'+encodeURIComponent(a.arquivo),base).href;
+    }else{
+      info.avisos=info.avisos.filter(a=>!a.video&&!a.arquivo);
+      for(const item of info.itens)delete item.video;
+    }
+    if(config.TOTEM_GALERIA_ATIVA!=='sim')info.fotos=[];
+    return info;
+  });
   return http.createServer(async(req,res)=>{
     function reply(status,data){
       res.writeHead(status,{'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));
@@ -122,7 +134,7 @@ export function createPortal(config, remote = fetch) {
         if(!['perfil','excel-consultar','excel-publicar','relatorio','balcao','pegar','entregar'].includes(action))
           return reply(503,{erro:'Esta função está pausada durante a operação do mapa no Neon.'});
       }
-      if(neon && op==='totem' && req.method==='GET')return reply(200,await neon.tela());
+      if(neon && op==='totem' && req.method==='GET')return reply(200,{...await neon.tela(),conteudoAtivo:config.conteudoAtivo===true});
       if(neon && op==='sair' && req.method==='POST' && token?.startsWith('neon.')){
         await neon.sair(token.slice(5));
         res.setHeader('Set-Cookie',sessionCookie('',0));
@@ -136,12 +148,13 @@ export function createPortal(config, remote = fetch) {
       if(mapRequest && !['balcao','pegar','entregar','relatorio','excel-consultar','excel-publicar','perfil','entrar','ativar','solicitar','master/lista','master/aprovar','master/rejeitar','master/revogar'].includes(action))
         return reply(410,{erro:'O Apoio agora utiliza o mapa publicado pelo Excel.'});
       if(req.method==='GET'){
+        if(op==='totem/conteudo' && config.TOTEM_CONTEUDO_ATIVO==='sim')return await conteudoTotem(req,res);
         if(op==='admin/totem/galeria')return reply(200,await rpc('lista',{},'fotos_comunidade_api'));
         const imagemGaleria=op.match(/^(galeria|admin\/totem\/galeria)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i);
         if(imagemGaleria){
           const src=await rpc(imagemGaleria[1]==='galeria'?'publica':'revisao',{id:imagemGaleria[2]},'fotos_comunidade_api');
           insist(src,'Foto indisponível.',404);
-          res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+          res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':imagemGaleria[1]==='galeria'?'private, max-age=300':'private, no-store','X-Content-Type-Options':'nosniff'});
           return res.end(Buffer.from(src.split(',')[1],'base64'));
         }
         if(['totem','admin/totem'].includes(op)){
